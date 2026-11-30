@@ -19,6 +19,8 @@ A larger reference app built on flexgo — three screens, tabbed scrollable pane
 
 ## Responsive screens
 
+Run these demos from a [source checkout](#run-examples-from-source).
+
 The [responsive master/detail example](docs/responsive.md) switches between
 side-by-side and single-pane layouts while preserving selection, focus and
 scroll state. It includes a tiny-terminal fallback and tested resize/navigation
@@ -51,9 +53,26 @@ the tree automatically.
 
 ## Installation
 
+Use Go 1.25.5 or newer. In your own Go module, install the tagged release:
+
 ```bash
 go get github.com/spik3r/flexgo
 ```
+
+The Quick Start below works with [v0.1.2](https://github.com/spik3r/flexgo/blob/v0.1.2/README.md).
+The responsive demos, `layouts.AutoGrid` and `flexgo.ClipView` shown on this
+page are on `main`, not in v0.1.2.
+
+### Run examples from source
+
+```bash
+git clone https://github.com/spik3r/flexgo.git
+cd flexgo
+go run ./example/responsive
+```
+
+This runs against the checkout. It does not change the Flexgo version in your
+own project.
 
 ## Quick Start
 
