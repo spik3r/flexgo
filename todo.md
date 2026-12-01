@@ -2,11 +2,30 @@
 
 Snapshot of outstanding work.
 
+## Suggested order of work
+
+Reviewed against main `36fafa0a4f16e651fb3b9a03415e9e90f88e8920`
+on 1 December 2026. The [README](README.md#installation) separates the
+v0.1.2 install from main-only examples and APIs. The
+[responsive example](docs/responsive.md) demonstrates an app-owned resize
+policy; it does not make that policy part of the library.
+
+| Order | Small next task | Acceptance and stop rule |
+| --- | --- | --- |
+| 1 | Qualify the [Foundry-generated Go record browser](https://github.com/spik3r/clanker-foundry/blob/21419d57323f04f64b95fb9b9ef587032cf8b1a9/modeling/tui/RESPONSIVE-INTEGRATION.md) against exact Flexgo main before proposing a new API or tag. In a disposable downstream host, generate the same package once, then run its existing cases using the documented v0.1.2 pin and a candidate checkout with only the Flexgo replacement changed. | Record both source revisions, Go version, resolved module graphs and model/manifest identities. Compare the same width/height boundaries, visible selection, narrow hints, wide → compact → tiny → wide transitions and ANSI/wide text using synthetic records. Preserve the host's offset-clamping contract; do not substitute the reference demo's scroll-intent policy. If dependencies cannot stay comparable or there is no usable baseline, record the reason rather than updating pins. No downstream change or tag. |
+| 2 | If that comparison finds a mismatch, reduce it to one regression and identify which layer owns it. | Fail against the affected revision, then pass with the smallest fix. Library work covers allocation or leaf rendering; generated code, selected IDs, focus, loading/error and scroll policy stay with the consumer. Changes in a consumer require a separate claim. If there is no mismatch, record compatibility rather than adding a helper. |
+| 3 | If an actual consumer needs a main-only API or fix, prepare a no-tag release rehearsal. | Check the tagged Quick Start and candidate source examples independently, then run the supported minimum-Go CI checks and document the additive or breaking changes. Keep the distinction between staged and published module versions. Do not tag or move any consumer pin until separately approved. |
+
+Use the [existing render baseline](docs/benchmarks.md) only if a confirmed
+layout fix warrants a performance comparison. Keep the design backlog below
+deferred until a consumer requirement shows that callbacks and current recipes
+cannot express the needed behaviour. This plan reserves no implementation.
+
 Legend: 🐞 bug · 🧪 test gap · 🧹 polish · 🎨 feature · 🏛️ architectural
 
 ---
 
-## Priority 1 — Architectural work
+## Deferred architecture choices
 
 ### X1. 🏛️ Two-phase layout (measure → arrange → paint)
 
@@ -34,7 +53,7 @@ grow/shrink/basis model remains a design choice to make when needed.
 
 ---
 
-## Priority 2 — Features
+## Possible features
 
 - 🎨 **`flexgo.Place()`** — absolute positioning (tooltips, floating
   panels), port of lipgloss `Place`.
@@ -51,7 +70,7 @@ Each of these warrants its own design discussion before coding.
 
 ---
 
-## Priority 3 — Examples & infrastructure
+## Examples and infrastructure
 
 - ✅ **`example/bubble_components`** — [Bubbles integration](example/bubble_components/README.md)
   with bounded leaf views, focus routing, cursor/scroll retention and resize tests.
@@ -85,12 +104,3 @@ Standing checklist for any new `flexgo/layouts/*` recipe added:
 - `example/builder/layouts/<recipe>/main.go` with the equivalent
   built via `NodeBuilder`.
 - Golden file via `golden_test.go` registration.
-
----
-
-## Suggested order of work
-
-1. **X1** — two-phase layout, only when Wrap / richer min-max /
-   caching becomes genuinely needed. X2/X3 unblock behind it.
-2. The Priority 2 features and Priority 3 examples are opportunistic
-   — pick up as time and need allow.
