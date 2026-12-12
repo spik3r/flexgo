@@ -26,6 +26,10 @@ func TestClipViewText(t *testing.T) {
 		{"combining", "e\u0301xy", "e\u0301x", 2, 1},
 		{"emoji", "👩‍💻x", "👩‍💻", 2, 1},
 		{"emoji cannot fit", "👩‍💻x", "", 1, 1},
+		{"keycap cannot fit", "1\ufe0f\u20e3x", "", 1, 1},
+		{"keycap fits exactly", "1\ufe0f\u20e3x", "1\ufe0f\u20e3", 2, 1},
+		{"keycap and suffix fit", "1\ufe0f\u20e3x", "1\ufe0f\u20e3x", 3, 1},
+		{"preserve prefix before wide keycap", "a#\ufe0f\u20e3x", "a", 2, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			view := ClipView(func(int, int) string { return tc.text })
@@ -73,6 +77,7 @@ func TestClipViewANSI(t *testing.T) {
 		{"style across rows", red + "ab\ncd" + reset, red + "ab" + reset + "\n" + red + "cd" + reset, 2, 2},
 		{"link across rows", link + "ab\ncd" + closeLink, link + "ab" + closeLink + "\n" + link + "cd" + closeLink, 2, 2},
 		{"style beyond horizontal cut", red + "abcd" + blue + "\nef" + reset, red + "ab" + blue + reset + "\n" + red + blue + "ef" + reset, 2, 2},
+		{"style and link beyond clipped keycap", red + "*\ufe0f\u20e3x" + blue + link + "\nz" + closeLink + reset, red + blue + link + reset + closeLink + "\n" + red + blue + link + "z" + closeLink + reset, 1, 2},
 		{"unclosed style", red + "x", red + "x" + reset, 2, 1},
 		{"closed style stays closed", red + "a" + reset + "\nb", red + "a" + reset + "\nb", 2, 2},
 		{"closed link stays closed", link + "a" + closeLink + "\nb", link + "a" + closeLink + "\nb", 2, 2},
