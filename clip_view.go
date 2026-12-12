@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/parser"
 )
 
 // ClipView adapts a text callback to its allocated content area. It keeps the
@@ -38,9 +39,7 @@ func ClipView(view func(w, h int) string) func(w, h int) string {
 			}
 			out.WriteString(styles)
 			out.WriteString(link)
-			// Truncate preserves escape sequences after the last visible cell,
-			// including style changes that affect the following source line.
-			line = ansi.Truncate(line, w, "")
+			line = truncateClipLine(line, w)
 			out.WriteString(line)
 			styles, link = clipLineState(line, styles, link)
 			if styles != "" {
@@ -53,6 +52,40 @@ func ClipView(view func(w, h int) string) func(w, h int) string {
 		}
 		return out.String()
 	}
+}
+
+// Use the same grapheme boundaries as ansi.StringWidth. The pinned
+// ansi.Truncate counts printable ASCII separately, even when it starts
+// a two-cell keycap. Keep collecting escape sequences after the cut so
+// styling and links can still affect subsequent source lines.
+func truncateClipLine(line string, width int) string {
+	if ansi.StringWidth(line) <= width {
+		return line
+	}
+
+	var out strings.Builder
+	state := parser.GroundState
+	clipped := false
+	for i := 0; i < len(line); {
+		next, action := parser.Table.Transition(state, line[i])
+		if action == parser.PrintAction || next == parser.Utf8State {
+			cluster, cells := ansi.FirstGraphemeCluster(line[i:], ansi.GraphemeWidth)
+			clipped = clipped || cells > width
+			if !clipped {
+				out.WriteString(cluster)
+				width -= cells
+			}
+			i += len(cluster)
+			state = parser.GroundState
+			continue
+		}
+		if !clipped || action != parser.ExecuteAction {
+			out.WriteByte(line[i])
+		}
+		i++
+		state = next
+	}
+	return out.String()
 }
 
 // Replay SGR changes instead of interpreting colour and attribute parameters.
