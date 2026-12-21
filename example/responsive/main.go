@@ -171,7 +171,10 @@ func (m model) tree() *flexgo.Node {
 	}
 	if m.width >= wideWidth {
 		mode = "wide"
-		help, keys = "Tab/Enter: detail | Esc: list | q: quit", "Up/Down: move/scroll | PgUp/PgDn: page | Home/End: first/last"
+		if !m.detail {
+			help = "Tab/Enter: detail | Esc: list | q: quit"
+		}
+		keys = "Up/Down: move/scroll | PgUp/PgDn: page | Home/End: first/last"
 		list.Width = sidebarWidth
 		body = &flexgo.Node{Dir: flexgo.Row, Flex: 1, Gap: 1, Children: []*flexgo.Node{list, detail}}
 	} else if m.detail {
