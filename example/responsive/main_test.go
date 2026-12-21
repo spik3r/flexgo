@@ -198,6 +198,23 @@ func TestMinimumWidthHelp(t *testing.T) {
 	}
 }
 
+func TestWideHelpFollowsTabFocus(t *testing.T) {
+	m := resize(initialModel(), wideWidth, minHeight)
+	for _, tc := range []struct {
+		heading, help string
+	}{
+		{"* Records", "Tab/Enter: detail | Esc: list | q: quit"},
+		{"* Details", "Tab/Esc: list | q: quit"},
+		{"* Records", "Tab/Enter: detail | Esc: list | q: quit"},
+	} {
+		out := m.View().Content
+		if !strings.Contains(out, tc.heading) || !strings.Contains(out, tc.help) {
+			t.Fatalf("want %q with %q, got:\n%s", tc.heading, tc.help, out)
+		}
+		m = press(m, tea.KeyTab)
+	}
+}
+
 func TestLeafClippingCountsEmbeddedLines(t *testing.T) {
 	got := fit([]string{"first\nsecond", "third"}, 5, 1)
 	if got != "first" {
