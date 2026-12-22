@@ -17,6 +17,8 @@ import (
 //   - Padding and Paddings both non-zero (Paddings wins).
 //   - Margin and Margins both non-zero (Margins wins).
 //   - Negative Flex / Width / Height / Min* / Max* / Gap.
+//   - Negative padding or margin shorthand and individual sides, including
+//     shadowed shorthand (reported in addition to precedence conflicts).
 //   - MinWidth > MaxWidth (similarly for height) when both are set.
 //
 // Returns a multi-error joined with errors.Join; use errors.Is or
@@ -75,6 +77,25 @@ func validateNode(n *Node, path string, errs *[]error, ancestors map[*Node]strin
 	}
 	if n.Gap < 0 {
 		*errs = append(*errs, fmt.Errorf("%s: negative Gap (%d)", path, n.Gap))
+	}
+	for _, field := range []struct {
+		name  string
+		value int
+	}{
+		{"Padding", n.Padding},
+		{"Paddings.Top", n.Paddings.Top},
+		{"Paddings.Right", n.Paddings.Right},
+		{"Paddings.Bottom", n.Paddings.Bottom},
+		{"Paddings.Left", n.Paddings.Left},
+		{"Margin", n.Margin},
+		{"Margins.Top", n.Margins.Top},
+		{"Margins.Right", n.Margins.Right},
+		{"Margins.Bottom", n.Margins.Bottom},
+		{"Margins.Left", n.Margins.Left},
+	} {
+		if field.value < 0 {
+			*errs = append(*errs, fmt.Errorf("%s: negative %s (%d)", path, field.name, field.value))
+		}
 	}
 	if n.MinWidth > 0 && n.MaxWidth > 0 && n.MinWidth > n.MaxWidth {
 		*errs = append(*errs, fmt.Errorf("%s: MinWidth (%d) > MaxWidth (%d)", path, n.MinWidth, n.MaxWidth))
