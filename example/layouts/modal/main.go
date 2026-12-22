@@ -235,7 +235,10 @@ func (m model) renderCodePanel(w, h int) string {
 
 	codeRows := make([]string, innerH)
 	for i, line := range visible {
-		codeRows[i] = lineStyle.Render(line)
+		// Scroll positions count source lines, not wrapped screen rows.
+		// Reserve the left padding before clipping each code row.
+		clip := flexgo.ClipView(func(int, int) string { return line })
+		codeRows[i] = lineStyle.Render(clip(codeW-1, 1))
 	}
 	code := lipgloss.JoinVertical(lipgloss.Left, codeRows...)
 

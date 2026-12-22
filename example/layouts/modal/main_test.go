@@ -103,3 +103,74 @@ func TestModalNoViewport(t *testing.T) {
 		})
 	}
 }
+
+func assertCodePanelRows(t *testing.T, m model, panelW, panelH int) []string {
+	t.Helper()
+	rendered := m.renderCodePanel(panelW, panelH)
+	rows := strings.Split(ansi.Strip(rendered), "\n")
+	if len(rows) != panelH {
+		t.Fatalf("scroll=%d panel displayed %d rows, want %d", m.scroll, len(rows), panelH)
+	}
+	for i, row := range rows {
+		if ansi.StringWidth(row) != panelW {
+			t.Fatalf("scroll=%d panel row %d has %d cells, want %d: %q", m.scroll, i, ansi.StringWidth(row), panelW, row)
+		}
+		if i > 0 && i < len(rows)-1 && !strings.HasSuffix(row, "█│") && !strings.HasSuffix(row, "░│") {
+			t.Fatalf("scroll=%d scrollbar missing beside source row %d: %q", m.scroll, i, row)
+		}
+	}
+	return rows
+}
+
+func TestModalSampleRowsStayWithinPanelWhileScrolling(t *testing.T) {
+	for _, width := range []int{40, 60, 80, 100, 120} {
+		m := send(initialModel(), tea.WindowSizeMsg{Width: width, Height: 24})
+		panelW, panelH := panelSize(width-4, 24-8)
+		for step := range 15 {
+			t.Run(fmt.Sprintf("%d-step%d", width, step), func(t *testing.T) {
+				assertCodePanelRows(t, m, panelW, panelH)
+			})
+			m = send(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+		}
+	}
+}
+
+func TestModalLongCodeLinesKeepFollowingRowsAligned(t *testing.T) {
+	// At 80x24 the code panel is 50x9, with 45 cells for source text
+	// after border, spacer, scrollbar and leading padding.
+	for _, tc := range []struct {
+		name, line, want string
+	}{
+		{"ASCII", strings.Repeat("A", 80), strings.Repeat("A", 45)},
+		{"CJK", strings.Repeat("界", 30), strings.Repeat("界", 22)},
+		{"keycap", "X" + strings.Repeat("1️⃣", 40), "X" + strings.Repeat("1️⃣", 22)},
+		{"combining", strings.Repeat("e\u0301", 60), strings.Repeat("e\u0301", 45)},
+		{"tabs", "A\t" + strings.Repeat("B", 60), "A    " + strings.Repeat("B", 40)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := send(initialModel(), tea.WindowSizeMsg{Width: 80, Height: 24})
+			m.lines = []string{tc.line + "TAIL", "SECOND-EXACT", "THIRD-EXACT", "FOURTH-EXACT", "FIFTH-EXACT", "SIXTH-EXACT", "SEVENTH-EXACT", "EIGHTH-EXACT"}
+			rows := assertCodePanelRows(t, m, 50, 9)
+			if got := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(rows[1], "│"), "█│")); got != tc.want {
+				t.Fatalf("first source row %q, want %q", got, tc.want)
+			}
+			for i, marker := range m.lines[1:7] {
+				if !strings.Contains(rows[i+2], marker) {
+					t.Fatalf("source row %d displaced: %q", i+2, rows[i+2])
+				}
+			}
+			if strings.Contains(strings.Join(rows, "\n"), "EIGHTH-EXACT") || m.lines[0] != tc.line+"TAIL" {
+				t.Fatal("scroll bounds or original source changed")
+			}
+		})
+	}
+}
+
+func TestModalOneCellCodeWidthDropsWideGrapheme(t *testing.T) {
+	m := send(initialModel(), tea.WindowSizeMsg{Width: 10, Height: 24})
+	m.lines = []string{"界TAIL", "X", "Y"}
+	rows := assertCodePanelRows(t, m, 6, 9)
+	if strings.Contains(rows[1], "界") || strings.Contains(rows[1], "T") || !strings.Contains(rows[2], "X") || !strings.Contains(rows[3], "Y") {
+		t.Fatalf("wide grapheme escaped a one-cell source allocation: %q", rows)
+	}
+}
