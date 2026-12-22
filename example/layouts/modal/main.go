@@ -66,6 +66,16 @@ var (
 	modalTextFg = lipgloss.Color("252")
 )
 
+// The layout and viewport calculation share these page dimensions.
+const (
+	headerHeight = 1
+	footerHeight = 3
+	pagePaddingY = 1
+	pagePaddingX = 2
+	pageGap      = 1
+	pageGapCount = 2 // one on each side of the body
+)
+
 type model struct {
 	width, height int
 	ready         bool
@@ -86,6 +96,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.ready = true
+		m.scroll = clamp(m.scroll, 0, m.maxScroll())
 	case tea.KeyPressMsg:
 		key := msg.String()
 		if m.modalOpen {
@@ -112,30 +123,38 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// panelSize returns the (width, height) of the bordered code panel
-// within the body allocation. Half the body height and ~two-thirds the
-// width, so there's always spare space around it and enough content to
-// actually exercise the scrollbar.
-func (m model) panelSize() (int, int) {
-	bodyH := m.height - 1 - 3 - 2 // header + footer + outer padding
-	bodyW := m.width - 4          // outer left/right padding
-	panelH := max(6, bodyH/2)
-	panelW := max(30, bodyW*2/3)
+// panelSize returns the bordered code panel's actual dimensions, limited
+// by the body allocation. Keep the original preferred height (half the
+// space before the two gaps) when it fits, so normal layouts stay unchanged.
+func panelSize(bodyW, bodyH int) (int, int) {
+	panelW := min(bodyW, max(30, bodyW*2/3))
+	panelH := min(bodyH, max(6, (bodyH+pageGapCount*pageGap)/2))
 	return panelW, panelH
 }
 
-// viewportHeight is the code-panel allocation minus its border (2 rows).
+// codePanelInnerSize is the space inside the border. The panel needs four
+// inner columns for the code, spacer and scrollbar, plus at least one row.
+func codePanelInnerSize(w, h int) (int, int) {
+	innerW, innerH := w-2, h-2
+	if innerW < 4 || innerH < 1 {
+		return 0, 0
+	}
+	return innerW, innerH
+}
+
 func (m model) viewportHeight() int {
-	_, panelH := m.panelSize()
-	return max(1, panelH-2)
+	bodyW := max(0, m.width-2*pagePaddingX)
+	bodyH := max(0, m.height-headerHeight-footerHeight-2*pagePaddingY-pageGapCount*pageGap)
+	_, innerH := codePanelInnerSize(panelSize(bodyW, bodyH))
+	return innerH
 }
 
 func (m model) maxScroll() int {
-	maxScroll := len(m.lines) - m.viewportHeight()
-	if maxScroll < 0 {
+	viewport := m.viewportHeight()
+	if viewport == 0 {
 		return 0
 	}
-	return maxScroll
+	return max(0, len(m.lines)-viewport)
 }
 
 func (m model) View() tea.View {
@@ -149,13 +168,13 @@ func (m model) View() tea.View {
 
 func renderPage(m model) string {
 	page := layouts.HeaderBodyFooter(
-		1, m.headerView,
+		headerHeight, m.headerView,
 		m.bodyView,
-		3, m.footerView,
+		footerHeight, m.footerView,
 	)
 	page.Background = pageBg
-	page.Paddings = flexgo.Spacing{Top: 1, Right: 2, Bottom: 1, Left: 2}
-	page.Gap = 1
+	page.Paddings = flexgo.Spacing{Top: pagePaddingY, Right: pagePaddingX, Bottom: pagePaddingY, Left: pagePaddingX}
+	page.Gap = pageGap
 
 	out := page.Render(m.width, m.height)
 
@@ -179,13 +198,7 @@ func (m model) headerView(w, h int) string {
 }
 
 func (m model) bodyView(w, h int) string {
-	panelW, panelH := m.panelSize()
-	if panelW > w {
-		panelW = w
-	}
-	if panelH > h {
-		panelH = h
-	}
+	panelW, panelH := panelSize(w, h)
 
 	panel := m.renderCodePanel(panelW, panelH)
 
@@ -198,9 +211,8 @@ func (m model) bodyView(w, h int) string {
 }
 
 func (m model) renderCodePanel(w, h int) string {
-	innerW := w - 2
-	innerH := h - 2
-	if innerW < 4 || innerH < 1 {
+	innerW, innerH := codePanelInnerSize(w, h)
+	if innerH == 0 {
 		return lipgloss.NewStyle().Width(w).Height(h).Background(panelBg).Render("")
 	}
 
@@ -208,7 +220,7 @@ func (m model) renderCodePanel(w, h int) string {
 	codeW := innerW - scrollbarW - 1 // -1 for a 1-col spacer before the bar
 
 	total := len(m.lines)
-	start := clamp(m.scroll, 0, max(0, total))
+	start := clamp(m.scroll, 0, max(0, total-innerH))
 	end := min(start+innerH, total)
 	visible := m.lines[start:end]
 	for len(visible) < innerH {
@@ -230,7 +242,7 @@ func (m model) renderCodePanel(w, h int) string {
 	spacerCol := lipgloss.NewStyle().Background(panelBg).Width(1).Render("")
 	spacer := lipgloss.JoinVertical(lipgloss.Left, repeat(spacerCol, innerH)...)
 
-	thumbStart, thumbLen := thumbRange(innerH, total, m.scroll)
+	thumbStart, thumbLen := thumbRange(innerH, total, start)
 	sbRows := make([]string, innerH)
 	thumb := lipgloss.NewStyle().Background(panelBg).Foreground(thumbFg).Render("█")
 	track := lipgloss.NewStyle().Background(panelBg).Foreground(trackFg).Render("░")
