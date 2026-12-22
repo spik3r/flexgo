@@ -154,6 +154,93 @@ func TestValidateBoundInteractions(t *testing.T) {
 	}
 }
 
+func TestValidateNegativeSpacing(t *testing.T) {
+	minInt := -int(^uint(0)>>1) - 1
+	cases := []struct {
+		name  string
+		node  *Node
+		value int
+	}{
+		{"Padding", &Node{Padding: minInt}, minInt},
+		{"Paddings.Top", &Node{Paddings: Spacing{Top: -1}}, -1},
+		{"Paddings.Right", &Node{Paddings: Spacing{Right: -1}}, -1},
+		{"Paddings.Bottom", &Node{Paddings: Spacing{Bottom: -1}}, -1},
+		{"Paddings.Left", &Node{Paddings: Spacing{Left: -1}}, -1},
+		{"Margin", &Node{Margin: -1}, -1},
+		{"Margins.Top", &Node{Margins: Spacing{Top: -1}}, -1},
+		{"Margins.Right", &Node{Margins: Spacing{Right: -1}}, -1},
+		{"Margins.Bottom", &Node{Margins: Spacing{Bottom: -1}}, -1},
+		{"Margins.Left", &Node{Margins: Spacing{Left: minInt}}, minInt},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := fmt.Sprintf("root: negative %s (%d)", tc.name, tc.value)
+			err := Validate(tc.node)
+			if err == nil || err.Error() != want {
+				t.Fatalf("Validate = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestValidateJoinsSpacingDiagnosticsInTreeOrder(t *testing.T) {
+	root := &Node{
+		Padding:  -1,
+		Paddings: Spacing{Top: -2, Right: -3, Bottom: -4, Left: -5},
+		Margin:   -6,
+		Margins:  Spacing{Top: -7, Right: -8, Bottom: -9, Left: -10},
+		Children: []*Node{
+			{Name: "named", Padding: -11, Paddings: Spacing{Top: 1}},
+			{Margins: Spacing{Right: -12}, MarginRightAuto: true},
+		},
+	}
+	want := []string{
+		"root: Padding and Paddings both set; Paddings wins",
+		"root: Margin and Margins both set; Margins wins",
+		"root: negative Padding (-1)",
+		"root: negative Paddings.Top (-2)",
+		"root: negative Paddings.Right (-3)",
+		"root: negative Paddings.Bottom (-4)",
+		"root: negative Paddings.Left (-5)",
+		"root: negative Margin (-6)",
+		"root: negative Margins.Top (-7)",
+		"root: negative Margins.Right (-8)",
+		"root: negative Margins.Bottom (-9)",
+		"root: negative Margins.Left (-10)",
+		"root.named: Padding and Paddings both set; Paddings wins",
+		"root.named: negative Padding (-11)",
+		"root.Children[1]: negative Margins.Right (-12)",
+	}
+	err := Validate(root)
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		t.Fatalf("expected joined diagnostics, got %T: %v", err, err)
+	}
+	var got []string
+	for _, issue := range joined.Unwrap() {
+		got = append(got, issue.Error())
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("diagnostics = %q, want %q", got, want)
+	}
+}
+
+func TestValidateAllowsNonnegativeSpacing(t *testing.T) {
+	// Spacing validation must not treat auto margins or intentional fixed/min
+	// allocation overflow as errors.
+	for _, node := range []*Node{
+		{},
+		{Padding: 1, Margin: 2},
+		{Paddings: Spacing{Top: 1, Right: 2, Left: 3}, Margins: Spacing{Bottom: 2}},
+		{Margins: Spacing{Left: 1}, MarginLeftAuto: true, MarginRightAuto: true, MarginTopAuto: true, MarginBottomAuto: true},
+		{Width: 2, MinWidth: 10, Height: 1, MinHeight: 6, Padding: 7, Margin: 8},
+	} {
+		if err := Validate(node); err != nil {
+			t.Fatalf("nonnegative spacing should pass: %+v: %v", node, err)
+		}
+	}
+}
+
 func TestValidateRecursesIntoChildren(t *testing.T) {
 	root := VBox(
 		&Node{Name: "bad-child", Padding: 1, Paddings: Spacing{Top: 1}},
