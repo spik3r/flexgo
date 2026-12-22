@@ -107,7 +107,9 @@ func resolveMainAxisSizes(total int, children []*Node, isRow bool, gap int) []in
 	return sizes
 }
 
-func join(parts []string, dir Direction, justify Justify, totalW, totalH int, gap int, bg color.Color) string {
+// omitted marks zero-row slots. They still count as logical siblings when
+// calculating gaps, but have no physical extent or text in the joined block.
+func join(parts []string, dir Direction, justify Justify, totalW, totalH int, gap int, bg color.Color, omitted ...bool) string {
 	if len(parts) == 0 {
 		return ""
 	}
@@ -118,14 +120,14 @@ func join(parts []string, dir Direction, justify Justify, totalW, totalH int, ga
 	}
 
 	if justify == JustifyStart {
-		if gap > 0 {
-			return interleave(parts, dir, gap, bg, cross)
-		}
-		return concat(parts, dir)
+		return interleave(parts, dir, gap, bg, cross, omitted...)
 	}
 
 	totalSize := 0
-	for _, p := range parts {
+	for i, p := range parts {
+		if rowOmitted(omitted, i) {
+			continue
+		}
 		if dir == Row {
 			totalSize += lipgloss.Width(p)
 		} else {
@@ -147,24 +149,29 @@ func join(parts []string, dir Direction, justify Justify, totalW, totalH int, ga
 	switch justify {
 	case JustifyCenter:
 		pad := remaining / 2
-		centered := interleave(parts, dir, gap, bg, cross)
+		centered := interleave(parts, dir, gap, bg, cross, omitted...)
 		lead := spacer(dir, pad, bg, cross)
 		return surround(dir, lead, centered, spacer(dir, remaining-pad, bg, cross))
 	case JustifyEnd:
-		withGap := interleave(parts, dir, gap, bg, cross)
+		withGap := interleave(parts, dir, gap, bg, cross, omitted...)
 		return surround(dir, spacer(dir, remaining, bg, cross), withGap, "")
 	case JustifySpaceBetween:
 		if len(parts) == 1 {
+			if rowOmitted(omitted, 0) {
+				return ""
+			}
 			return parts[0]
 		}
 		if remaining <= 0 {
-			return interleave(parts, dir, minGap, bg, cross)
+			return interleave(parts, dir, minGap, bg, cross, omitted...)
 		}
 		space := minGap + remaining/(len(parts)-1)
 		extra := remaining % (len(parts) - 1)
 		var out []string
 		for i, part := range parts {
-			out = append(out, part)
+			if !rowOmitted(omitted, i) {
+				out = append(out, part)
+			}
 			if i == len(parts)-1 {
 				break
 			}
@@ -178,7 +185,7 @@ func join(parts []string, dir Direction, justify Justify, totalW, totalH int, ga
 		}
 		return concat(out, dir)
 	default:
-		return concat(parts, dir)
+		return interleave(parts, dir, 0, bg, cross, omitted...)
 	}
 }
 
@@ -263,15 +270,21 @@ func surround(dir Direction, lead, mid, trail string) string {
 	return concat(parts, dir)
 }
 
-func interleave(parts []string, dir Direction, gap int, bg color.Color, cross int) string {
-	if gap <= 0 {
+func rowOmitted(omitted []bool, index int) bool {
+	return len(omitted) > 0 && omitted[index]
+}
+
+func interleave(parts []string, dir Direction, gap int, bg color.Color, cross int, omitted ...bool) string {
+	if gap <= 0 && len(omitted) == 0 {
 		return concat(parts, dir)
 	}
 	var out []string
 
 	for i, p := range parts {
-		out = append(out, p)
-		if i < len(parts)-1 {
+		if !rowOmitted(omitted, i) {
+			out = append(out, p)
+		}
+		if gap > 0 && i < len(parts)-1 {
 			out = append(out, spacer(dir, gap, bg, cross))
 		}
 	}
