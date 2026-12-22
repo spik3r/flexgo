@@ -10,13 +10,17 @@ import (
 // min/max do not select that size; content or overconstrained children may
 // extend beyond it.
 func (n *Node) Render(w, h int) string {
-	return n.render(w, h, nil)
+	out, _ := n.render(w, h, nil)
+	return out
 }
 
 // render is the internal entry point used when a parent renders its child.
 // parentBg is the parent container's Background, used to paint this node's
 // margin area so it visually belongs to the parent.
-func (n *Node) render(w, h int, parentBg color.Color) string {
+// The second result distinguishes an empty zero-row allocation from a
+// real blank row. Keep the painted text too, so horizontal joins and
+// explicit overflow retain their previous behavior.
+func (n *Node) render(w, h int, parentBg color.Color) (string, bool) {
 	availW := w
 	availH := h
 	allocW := w
@@ -87,11 +91,21 @@ func (n *Node) render(w, h int, parentBg color.Color) string {
 	}
 
 	var inner string
+	var emptyContent bool
 	if isLeaf {
 		inner = n.View(contentW, contentH)
+		emptyContent = inner == ""
 	} else {
-		inner = n.renderChildren(contentW, contentH, ambientBg)
+		inner, emptyContent = n.renderChildren(contentW, contentH, ambientBg)
 	}
+
+	// Lipgloss treats an empty string as a physical row, and Width
+	// padding would turn it into a visible blank row. A child with no
+	// allocated rows and no returned content must not gain a row that
+	// was never allocated. Preserve actual content and explicit wrappers,
+	// which may intentionally overflow an overconstrained allocation.
+	emptyZeroRows := availH == 0 && emptyContent &&
+		!showBorderFrame && !showDebugFrame && padding == (Spacing{}) && margin == (Spacing{})
 
 	boxStyle := lipgloss.NewStyle().Padding(padding.Top, padding.Right, padding.Bottom, padding.Left).Width(w)
 	if !isLeaf {
@@ -130,7 +144,7 @@ func (n *Node) render(w, h int, parentBg color.Color) string {
 		inner = asymmetricMargin(inner, margin.Top, margin.Right, margin.Bottom, margin.Left, parentBg)
 	}
 
-	return applyAutoMargins(inner, n, availW, availH, parentBg)
+	return applyAutoMargins(inner, n, availW, availH, parentBg), emptyZeroRows
 }
 
 // applyAutoMargins pushes a rendered node within its allocated slot
@@ -171,7 +185,7 @@ func splitAuto(spare int, leading, trailing bool) (int, int) {
 	return 0, 0
 }
 
-func (n *Node) renderChildren(w, h int, ambientBg color.Color) string {
+func (n *Node) renderChildren(w, h int, ambientBg color.Color) (string, bool) {
 	isRow := n.Dir == Row
 
 	total := w
@@ -182,6 +196,10 @@ func (n *Node) renderChildren(w, h int, ambientBg color.Color) string {
 	sizes := resolveMainAxisSizes(total, n.Children, isRow, n.Gap)
 
 	var parts []string
+	var omitted []bool
+	// A vertical gap is a real row even when its neighboring children
+	// have zero height. A horizontal gap has no rows by itself.
+	allEmptyRows := h == 0 && (isRow || n.Gap <= 0 || len(n.Children) <= 1)
 
 	for i, child := range n.Children {
 		var cw, ch int
@@ -213,7 +231,20 @@ func (n *Node) renderChildren(w, h int, ambientBg color.Color) string {
 			}
 		}
 
-		childView := child.render(cw, ch, ambientBg)
+		childView, emptyZeroRows := child.render(cw, ch, ambientBg)
+		if !emptyZeroRows {
+			allEmptyRows = false
+		}
+		if !isRow && emptyZeroRows {
+			// Keep the logical slot for gap distribution, but do not pass
+			// it to vertical joining (an empty string counts as a row).
+			if omitted == nil {
+				omitted = make([]bool, len(n.Children))
+			}
+			omitted[i] = true
+			parts = append(parts, "")
+			continue
+		}
 
 		align := n.Align
 		if child.AlignSelf != nil {
@@ -224,5 +255,9 @@ func (n *Node) renderChildren(w, h int, ambientBg color.Color) string {
 		parts = append(parts, childView)
 	}
 
-	return join(parts, n.Dir, n.Justify, w, h, n.Gap, ambientBg)
+	// Propagate the allocation metadata, not the joined bytes: an actual
+	// one-row blank block at width zero can also be the empty string.
+	// Retain the text for horizontal parents and let vertical parents
+	// omit only the phantom zero rows.
+	return join(parts, n.Dir, n.Justify, w, h, n.Gap, ambientBg, omitted...), allEmptyRows
 }
